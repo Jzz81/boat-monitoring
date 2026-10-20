@@ -89,15 +89,21 @@ void handleRoot()
 
     html += "    document.getElementById('temperature_inside').textContent = data.temperature_inside.toFixed(1) + ' °C';";
     html += "    document.getElementById('humidity_inside').textContent = data.humidity_inside.toFixed(1) + ' %';";
+    /*
     html += "    document.getElementById('temperature_outside').textContent = data.temperature_outside.toFixed(1) + ' °C';";
     html += "    document.getElementById('humidity_outside').textContent = data.humidity_outside.toFixed(1) + ' %';";
+    */
     html += "    document.getElementById('battery_voltage').textContent = data.battery_voltage.toFixed(2) + ' V';";
     html += "    document.getElementById('battery_soc').textContent = data.battery_soc.toFixed(1) + ' %';";
+    html += "    document.getElementById('wifi_ssid').textContent = data.wifi_ssid;";
+    html += "    document.getElementById('wifi_rssi').textContent = data.wifi_rssi + ' dBm';";
+    html += "    document.getElementById('wifi_ip').textContent = data.wifi_ip;";
+    html += "    document.getElementById('wifi_mac').textContent = data.wifi_mac;";
+
     html += "  } catch (error) {";
-    html += "    console.log('Geen data beschikbaar');";
+    html += "    console.error('Geen data beschikbaar', error);";
     html += "  }";
     html += "}";
-
     html += "updateData();";
     html += "setInterval(updateData, 2000);";
     html += "</script>";
@@ -111,6 +117,8 @@ void handleRoot()
 
     html += "<p>Temperatuur binnen: <span id='temperature_inside'>--</span></p>";
     html += "<p>Luchtvochtigheid binnen: <span id='humidity_inside'>--</span></p>";
+    html += "<p>Accu spanning: <span id='battery_voltage'>--</span></p>";
+    html += "<p>Accu SOC: <span id='battery_soc'>--</span></p>";
     // System
     html += "<div class='card'>";
     html += "<h2>Systeem</h2>";
@@ -176,6 +184,34 @@ void handleRoot()
     // WiFi
     html += "<div class='card'>";
     html += "<h2>WiFi</h2>";
+
+    html += "<div class='row'>";
+    html += "<div class='label'>Wifi connected to SSID</div>";
+    html += "<div class='value'>";
+    html += "<span id='wifi_ssid'>--</span>";
+    html += "</div>";
+    html += "</div>";
+
+    html += "<div class='row'>";
+    html += "<div class='label'>Wifi RSSI</div>";
+    html += "<div class='value'>";
+    html += "<span id='wifi_rssi'>--</span>";
+    html += "</div>";
+    html += "</div>";
+
+    html += "<div class='row'>";
+    html += "<div class='label'>IP address</div>";
+    html += "<div class='value'>";
+    html += "<span id='wifi_ip'>--</span>";
+    html += "</div>";
+    html += "</div>";
+
+    html += "<div class='row'>";
+    html += "<div class='label'>Wifi MAC address</div>";
+    html += "<div class='value'>";
+    html += "<span id='wifi_mac'>--</span>";
+    html += "</div>";
+    html += "</div>";
 
     html += "<div class='row'>";
     html += "<div class='label'>Offline SSID</div>";
@@ -287,6 +323,9 @@ void initWebServer()
     server.on("/api/data", handleData);
     server.on("/settings", handleSettings);
     server.on("/save-settings", HTTP_POST, handleSaveSettings);
+    server.on("/log", handleLogPage);
+    server.on("/api/log", handleLogData);
+    
     server.begin();
 
     Serial.println("Webserver gestart.");
@@ -331,6 +370,21 @@ void handleData()
 
     json += ",\"battery_soc\":";
     json += String(currentData.battery_soc, 1);
+
+    json += ",\"wifi_ssid\":\"";
+    json += WiFi.SSID();
+    json += "\"";
+
+    json += ",\"wifi_rssi\":";
+    json += String(WiFi.RSSI());
+
+    json += ",\"wifi_ip\":\"";
+    json += WiFi.localIP().toString();
+    json += "\"";
+
+    json += ",\"wifi_mac\":\"";
+    json += WiFi.macAddress();
+    json += "\"";
 
     json += "}";
 
@@ -580,4 +634,227 @@ void handleSaveSettings()
 
     server.sendHeader("Location", "/settings");
     server.send(303, "text/plain", "");
+}
+
+// Escapet één logregel voor gebruik als JSON-string
+static String jsonEscape(const String& s)
+{
+  String out;
+  out.reserve(s.length() + 8);
+  for (size_t i = 0; i < s.length(); i++)
+  {
+    char c = s[i];
+    switch (c)
+    {
+      case '\\': out += "\\\\"; break;
+      case '"':  out += "\\\""; break;
+      default:
+        if ((uint8_t)c < 0x20) out += ' ';   // control-tekens (tab, \r, ...) vervangen
+        else out += c;
+    }
+  }
+  return out;
+}
+
+void handleLogData()
+{
+  size_t maxLines = 50;
+  if (server.hasArg("limit"))
+  {
+    int requested = server.arg("limit").toInt();
+    if (requested > 0)
+      maxLines = constrain(requested, 1, 500);
+  }
+
+  const bool problemsOnly = (server.arg("level") == "problems");
+  const char* path = problemsOnly ? "/problems.txt" : "/log.txt";
+
+  // Chunked antwoord: geen vooraf bekende lengte nodig
+  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server.send(200, "application/json", "");
+  server.sendContent("{\"entries\":[");
+
+  File file = LittleFS.open(path, "r");
+  if (file)
+  {
+    // Pass 1: niet-lege regels tellen
+    size_t total = 0;
+    while (file.available())
+    {
+      String line = file.readStringUntil('\n');
+      line.trim();
+      if (line.length() > 0) total++;
+    }
+
+    const size_t skip = (total > maxLines) ? (total - maxLines) : 0;
+
+    // Pass 2: oudste regels overslaan, rest in blokken versturen
+    file.seek(0);
+    size_t index = 0;
+    size_t sent = 0;
+    String chunk;
+    chunk.reserve(1100);
+
+    while (file.available() && sent < maxLines)
+    {
+      String line = file.readStringUntil('\n');
+      line.trim();
+      if (line.length() == 0) continue;
+      if (index++ < skip) continue;
+
+      if (sent > 0) chunk += ',';
+      chunk += '"';
+      chunk += jsonEscape(line);
+      chunk += '"';
+      sent++;
+
+      if (chunk.length() >= 1024)
+      {
+        server.sendContent(chunk);
+        chunk = "";
+      }
+    }
+    if (chunk.length() > 0) server.sendContent(chunk);
+
+    file.close();
+  }
+
+  server.sendContent("]}");
+  server.sendContent("");   // sluit het chunked antwoord af
+}
+
+void handleLogPage()
+{
+  const char html[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Systeemlog</title>
+<style>
+body { font-family: sans-serif; margin: 20px; }
+.controls { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+button, select { padding:8px; }
+#log {
+    margin-top:15px;
+    padding:12px;
+    background:#111;
+    color:#b8f5b8;
+    font:14px monospace;
+    white-space:pre-wrap;
+    overflow-wrap:anywhere;
+}
+.entry { padding:4px 0; border-bottom:1px solid #333; }
+.time  { color:#8aa; margin-right:8px; }
+.lvl   { display:inline-block; min-width:70px; margin-right:8px; font-weight:bold; }
+.src   { color:#9cf; margin-right:8px; }
+.WARNING .lvl, .WARNING .msg { color:#ffcc66; }
+.ERROR   .lvl, .ERROR   .msg { color:#ff7b7b; }
+</style>
+</head>
+<body>
+<h2>Systeemlog</h2>
+
+<div class="controls">
+    <label for="level">Weergave:</label>
+    <select id="level">
+        <option value="all" selected>Alles</option>
+        <option value="problems">Alleen warnings/errors</option>
+    </select>
+    <label for="limit">Max. regels:</label>
+    <select id="limit">
+        <option>25</option>
+        <option selected>50</option>
+        <option>100</option>
+        <option>250</option>
+        <option>500</option>
+    </select>
+    <button onclick="refreshLog()">Refresh</button>
+    <span id="status"></span>
+</div>
+
+<div id="log">Log wordt geladen...</div>
+
+<script>
+// Unix-seconden -> "14-10-2026 15:32:10" in lokale tijd van de browser.
+// Kleine waarden (nog geen geldige tijd) tonen we als uptime.
+function formatTime(raw) {
+    const n = Number(raw);
+    if (!isFinite(n)) return raw;
+    if (n >= 1e9) {
+        return new Date(n * 1000).toLocaleString('nl-NL', {
+            day: '2-digit', month: '2-digit', year: 'numeric',
+            hour: '2-digit', minute: '2-digit', second: '2-digit'
+        });
+    }
+    const d = Math.floor(n / 86400);
+    const h = Math.floor((n % 86400) / 3600);
+    const m = Math.floor((n % 3600) / 60);
+    const s = n % 60;
+    return 'uptime ' + (d ? d + 'd ' : '') + h + 'u ' + m + 'm ' + s + 's';
+}
+
+// "timestamp|level|source|message" -> delen (message mag zelf '|' bevatten)
+function parseEntry(line) {
+    const p = line.split('|');
+    if (p.length < 4) return { time: '', level: '', source: '', message: line };
+    return { time: p[0], level: p[1], source: p[2], message: p.slice(3).join('|') };
+}
+
+async function refreshLog() {
+    const status = document.getElementById('status');
+    const log = document.getElementById('log');
+    const limit = document.getElementById('limit').value;
+    const level = document.getElementById('level').value;
+
+    status.textContent = 'Laden...';
+
+    try {
+        const response = await fetch('/api/log?limit=' + limit + '&level=' + level);
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+
+        const data = await response.json();
+        const entries = (data.entries || []).slice().reverse();   // nieuwste eerst
+        log.replaceChildren();
+
+        if (entries.length === 0) {
+            log.textContent = 'Geen logregels gevonden.';
+        } else {
+            entries.forEach(line => {
+                const e = parseEntry(line);
+                const div = document.createElement('div');
+                div.className = 'entry ' + e.level;
+
+                const parts = [
+                    ['time', e.time ? formatTime(e.time) : ''],
+                    ['lvl',  e.level],
+                    ['src',  e.source],
+                    ['msg',  e.message]
+                ];
+                parts.forEach(([cls, text]) => {
+                    const span = document.createElement('span');
+                    span.className = cls;
+                    span.textContent = text;
+                    div.appendChild(span);
+                });
+                log.appendChild(div);
+            });
+        }
+
+        status.textContent = entries.length + ' regels';
+    } catch (err) {
+        status.textContent = 'Fout bij laden';
+    }
+}
+
+document.getElementById('limit').addEventListener('change', refreshLog);
+document.getElementById('level').addEventListener('change', refreshLog);
+refreshLog();
+</script>
+</body>
+</html>
+)rawliteral";
+
+  server.send_P(200, "text/html; charset=utf-8", html);
 }

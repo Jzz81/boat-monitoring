@@ -20,6 +20,9 @@ struct DataPoint {
     float battery_voltage;
     float battery_soc;
 
+    uint16_t bms_status_bits; //status bits of the JK BMS (parser in bms.cpp)
+    uint16_t bms_warning_bits; //warning bits of the JK BMS (parser in bms.cpp)
+
     bool uploaded; //to flag if this data is uploaded
 };
 
@@ -38,24 +41,14 @@ enum class StorageResult {
 };
 
 bool initStorage(bool format = false);
-
 bool lastStoredId(uint32_t& id);
-
 StorageResult storeDataPoint(const DataPoint& data);
-
 bool writeRTCBufferToFlash();
-
 bool writeDataToFlash(const DataPoint& data);
-
 int findUploadDatapointFilePosition(size_t& position);
 int findNonValidTimeDataPointFilePosition(size_t& position);
-
 bool readDataPoint(size_t& position, DataPoint& data);
-
 bool markAsUploaded(size_t& position);
-
 bool purgeOldData();
-
 void printDataPoint(const DataPoint& data);
-
 void clearMeasurements();

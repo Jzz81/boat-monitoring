@@ -5,6 +5,7 @@ code for storage of data
 */
 #include "storage.h"
 #include <LittleFS.h>
+#include "output.h"
 
 RTC_DATA_ATTR DataPoint rtcBuffer[6];
 RTC_DATA_ATTR int rtcCount = 0;
@@ -353,3 +354,4 @@ void clearMeasurements()
         Serial.println("Could not delete measurements.bin.");
     }
 }
+

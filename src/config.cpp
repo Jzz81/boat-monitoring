@@ -46,8 +46,8 @@ bool loadConfig()
     config.cloudflareClientSecret =
         doc["cloudflare_client_secret"].as<String>();
 
-        config.offline_measurement_interval_seconds = doc["offline_measurements_interval_seconds"] | 600;
-    config.online_measurement_interval_seconds = doc["online_measurements_interval_seconds"] | 600;
+    config.offline_measurement_interval_seconds = doc["offline_measurement_interval_seconds"] | 600;
+    config.online_measurement_interval_seconds = doc["online_measurement_interval_seconds"] | 10;
     config.mode = MODE_ONLINE;
 
     return true;

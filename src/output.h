@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 
+void outputTrimLogs();
 void outputInfo(const char* source, const String& message);
 void outputWarning(const char* source, const String& message);
 void outputError(const char* source, const String& message);

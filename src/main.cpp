@@ -8,19 +8,24 @@
 #include "sleep.h"
 #include "webserver.h"
 #include "output.h"
-
+#include "bms.h"
 #include <LittleFS.h>
 
 uint32_t id;
 constexpr uint32_t WIFI_CHECK_INTERVAL = 5000;
 uint32_t lastWifiCheck = millis() - WIFI_CHECK_INTERVAL;
 
-void measurement() {
+constexpr uint32_t USB_BAUD = 115200;
+
+void sensorReading() {
     DataPoint data = DataPoint();
     data.id = id++;
 
     if (!readSensors(data)){
         outputWarning("MAIN","Sensor error!");
+    }
+    if (!readBMSData(data)){
+        outputWarning("MAIN", "BMS error!");
     }
     readTime(data);
     setCurrentData(data);
@@ -29,6 +34,7 @@ void measurement() {
     //logica scheiden tussen online en offline in 2 routines.
 
     if (storeDataPoint(data) == StorageResult::FLUSHED) {
+        outputTrimLogs();
         if (config.mode == MODE_OFFLINE)
         {
             if (!connectWifi(config.offlineWifiSsid,
@@ -57,7 +63,7 @@ void measurement() {
 }
 
 void setup() {
-    Serial.begin(115200);
+    Serial.begin(USB_BAUD);
     delay(1000);
 
     if (initStorage()){
@@ -65,6 +71,7 @@ void setup() {
     } else {
         outputWarning("MAIN","LittleFS FAILED");
     }
+    outputWarning("MAIN","test");
 
     if (!loadConfig())
     {
@@ -77,9 +84,6 @@ void setup() {
     if (!loadSensorCommunication()){
         outputWarning("MAIN","sensor communication failed...");
     }
-    //FOR DEBUG ONLY:
-    config.offline_measurement_interval_seconds = 60;
-    //clearMeasurements(); // clear measurements file
 
     if (!lastStoredId(id))
     {
@@ -91,6 +95,7 @@ void setup() {
         outputInfo("MAIN","Starting ONLINE mode...");
 
         connectWifi(config.onlineWifiSsid, config.onlineWifiPassword);
+        BMS_comms_init();
         initWebServer();
     } else {
 
@@ -102,14 +107,15 @@ void setup() {
             syncTime();
             disconnectWifi();
         }
-        measurement();
+        sensorReading();
         deepSleepSeconds(config.offline_measurement_interval_seconds);
     }
 }
 
 uint32_t lastMeasurement = 0;
 
-void loop() {
+void loop()
+{
     if (config.mode == MODE_ONLINE)
     {
         if (millis() - lastWifiCheck >= WIFI_CHECK_INTERVAL)
@@ -125,9 +131,10 @@ void loop() {
         if (lastMeasurement == 0 || 
             millis()-lastMeasurement >= config.online_measurement_interval_seconds * 1000UL)
         {
-            measurement();
+            sensorReading();
             lastMeasurement = millis();
        }
 
     }
+
 }

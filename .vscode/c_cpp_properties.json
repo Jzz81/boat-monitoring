@@ -10,6 +10,7 @@
             "includePath": [
                 "/home/joos/boat-monitoring/include",
                 "/home/joos/boat-monitoring/src",
+                "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/WebServer/src",
                 "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/HTTPClient/src",
                 "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/WiFiClientSecure/src",
                 "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/WiFi/src",
@@ -237,7 +238,6 @@
                 "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/Ticker/src",
                 "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/USB/src",
                 "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/Update/src",
-                "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/WebServer/src",
                 "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/WiFiProv/src",
                 ""
             ],
@@ -246,6 +246,7 @@
                 "path": [
                     "/home/joos/boat-monitoring/include",
                     "/home/joos/boat-monitoring/src",
+                    "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/WebServer/src",
                     "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/HTTPClient/src",
                     "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/WiFiClientSecure/src",
                     "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/WiFi/src",
@@ -473,7 +474,6 @@
                     "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/Ticker/src",
                     "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/USB/src",
                     "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/Update/src",
-                    "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/WebServer/src",
                     "/home/joos/.platformio/packages/framework-arduinoespressif32/libraries/WiFiProv/src",
                     ""
                 ]

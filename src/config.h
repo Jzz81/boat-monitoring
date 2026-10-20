@@ -39,3 +39,4 @@ bool saveConfig();
 void printConfig();
 
 extern Config config;
+
