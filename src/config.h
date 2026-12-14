@@ -1,16 +1,16 @@
 #pragma once
 
 #include <Arduino.h>
-#include "settings.h"
 
 enum SystemMode {
     MODE_OFFLINE = 0,
-    MODE_ONLINE = 1
+    MODE_ONLINE = 1,
+    MODE_UNKNOWN = -1
 };
 
-struct Config {
-    SystemMode mode;
+extern SystemMode currentSystemMode;
 
+struct Config {
     uint16_t offline_measurement_interval_seconds;
     uint16_t online_measurement_interval_seconds;
 
@@ -37,6 +37,4 @@ bool loadConfig();
 void loadDefaultConfig();
 bool saveConfig();
 void printConfig();
-
-extern Config config;
 

@@ -8,10 +8,11 @@
 #include "bms.h"
 
 constexpr size_t   MAX_UPLOAD_BATCH = 24;
-constexpr uint32_t MIN_VALID_TS     = 1700000000;  // november 2023
+// MIN_VALID_TIMESTAMP komt uit storage.h; één definitie voor het hele project.
+constexpr uint32_t MIN_VALID_TS     = MIN_VALID_TIMESTAMP;
 constexpr uint32_t MAX_FUTURE_S     = 86400;       // maximaal 1 dag vooruit
 
-void uploadDataPoints()
+int uploadDataPoints(bool fromStart)
 {
   size_t    positions[MAX_UPLOAD_BATCH];
   DataPoint dataPoints[MAX_UPLOAD_BATCH];
@@ -22,16 +23,20 @@ void uploadDataPoints()
   if (now < MIN_VALID_TS)
   {
     outputWarning("INFLUXDB", "Klok niet geldig, upload overgeslagen");
-    return;
+    return -1;
   }
 
-  size_t position;
+  size_t position = MEASUREMENTS_HEADER_SIZE;
 
-  outputInfo("INFLUXDB", "looking for upload candidates...");
-  if (findUploadDatapointFilePosition(position) != 0)
+  if (!fromStart)
   {
-    outputInfo("INFLUXDB", "No upload candidates found.");
-    return;
+    outputInfo("INFLUXDB", "looking for upload candidates...");
+
+    if (findUploadDatapointFilePosition(position) != 0)
+    {
+      outputInfo("INFLUXDB", "No upload candidates found.");
+      return 0;
+    }
   }
 
   size_t count   = 0;   // geldige records in de batch
@@ -43,6 +48,13 @@ void uploadDataPoints()
     if (!readDataPoint(position, candidate))
       break;
 
+    // Bij een volledige scan staan er ook al geuploade records tussen.
+    if (fromStart && candidate.uploaded)
+    {
+      position += DATA_POINT_SIZE;
+      continue;
+    }
+
     const bool validTime =
         candidate.timestamp >= MIN_VALID_TS &&
         candidate.timestamp <= now + MAX_FUTURE_S;
@@ -50,7 +62,7 @@ void uploadDataPoints()
     if (!validTime)
     {
       // Niet versturen, maar wel markeren, anders blijft het eeuwig een kandidaat
-      Serial.println("Ongeldige timestamp overgeslagen: " + String(candidate.timestamp));
+      outputWarning("INFLUXDB", "Ongeldige timestamp overgeslagen: " + String(candidate.timestamp));
       markAsUploaded(position);
       skipped++;
     }
@@ -70,17 +82,20 @@ void uploadDataPoints()
   outputInfo("INFLUXDB", "Found " + String(count) + " upload candidates.");
 
   if (count == 0)
-    return;
+    return (int)skipped;   // alleen ongeldige records opgeruimd
 
-  bool success = uploadInfluxData(createInfluxMultiLine(dataPoints, count));
-  if (!success)
-    return;
+  if (!uploadInfluxData(createInfluxMultiLine(dataPoints, count)))
+    return -1;
 
   // Pas nu markeren als uploaded
   for (size_t i = 0; i < count; i++)
   {
     markAsUploaded(positions[i]);
   }
+
+  // Ook de opgeruimde records tellen als voortgang: de aanroeper gebruikt
+  // deze waarde om te bepalen of er nog iets te doen is.
+  return (int)(count + skipped);
 }
 
 bool uploadInfluxData(const String dataString)
@@ -116,6 +131,52 @@ HTTPClient http;
     http.end();
 
     return httpCode >= 200 && httpCode < 300;
+}
+
+bool testInfluxConnection(String& message)
+{
+    if (WiFi.status() != WL_CONNECTED)
+    {
+        message = "Geen WiFi-verbinding.";
+        return false;
+    }
+
+    if (config.influxServer.isEmpty())
+    {
+        message = "Geen InfluxDB-server geconfigureerd.";
+        return false;
+    }
+
+    const uint32_t now = (uint32_t)time(nullptr);
+
+    if (now < MIN_VALID_TS)
+    {
+        message = "Klok niet gesynchroniseerd; een testpunt zou een "
+                  "onbruikbare timestamp krijgen.";
+        return false;
+    }
+
+    String line = "boat_selftest,device=";
+    line += config.deviceName;
+    line += " value=1i ";
+    line += String(now);
+
+    outputInfo("INFLUXDB", "Verbindingstest wordt uitgevoerd...");
+
+    const bool ok = uploadInfluxData(line);
+
+    if (ok)
+    {
+        message = "Testpunt geschreven naar bucket '" + config.influxBucket +
+                  "'. Zoek in InfluxDB op de meting 'boat_selftest'.";
+    }
+    else
+    {
+        message = "Schrijven mislukt. Zie het systeemlog voor de HTTP-status "
+                  "en het antwoord van de server.";
+    }
+
+    return ok;
 }
 
 String createInfluxMultiLine(const DataPoint dataPoints[MAX_UPLOAD_BATCH], 
@@ -157,8 +218,12 @@ String createInfluxLine(const DataPoint& data)
 
   addFloat(fields, "temperature_inside",  data.temperature_inside);
   addFloat(fields, "humidity_inside",     data.humidity_inside);
+  addFloat(fields, "dewpoint_inside",     data.dewpoint_inside);
+  addFloat(fields, "abs_humidity_inside", data.abs_humidity_inside);
   addFloat(fields, "temperature_outside", data.temperature_outside);
   addFloat(fields, "humidity_outside",    data.humidity_outside);
+  addFloat(fields, "dewpoint_outside",     data.dewpoint_outside);
+  addFloat(fields, "abs_humidity_outside", data.abs_humidity_outside);
   addFloat(fields, "battery_voltage",     data.battery_voltage);
   addFloat(fields, "battery_soc",         data.battery_soc);
 

@@ -5,6 +5,8 @@
 
 Config config;
 
+constexpr uint32_t DASHBOARD_INTERVAL_MS = 2000;
+
 bool loadConfig()
 {
     outputInfo("CONFIG","Loading config...");
@@ -48,7 +50,6 @@ bool loadConfig()
 
     config.offline_measurement_interval_seconds = doc["offline_measurement_interval_seconds"] | 600;
     config.online_measurement_interval_seconds = doc["online_measurement_interval_seconds"] | 10;
-    config.mode = MODE_ONLINE;
 
     return true;
 }
@@ -74,7 +75,6 @@ void loadDefaultConfig()
 
     config.offline_measurement_interval_seconds = 600;
     config.online_measurement_interval_seconds = 2;
-    config.mode = MODE_ONLINE;
 }
 
 bool saveConfig()
@@ -131,7 +131,7 @@ void printConfig()
     outputSerial("===== CONFIG =====\n");
 
     outputSerial("Mode: ");
-    outputSerial((int)config.mode);
+    outputSerial((int)currentSystemMode);
     outputSerial("\n");
 
     outputSerial("Online measurement interval: ");
@@ -153,7 +153,7 @@ void printConfig()
     outputSerial("\n");
 
     outputSerial("Password: ");
-    outputSerial(config.offlineWifiPassword.isEmpty() ? "<empty>" : "<set>\n");
+    outputSerial(config.offlineWifiPassword.isEmpty() ? "<empty>\n" : "<set>\n");
 
     outputSerial("\n--- Online WiFi ---\n");
 
@@ -162,7 +162,7 @@ void printConfig()
     outputSerial("\n");
 
     outputSerial("Password: ");
-    outputSerial(config.onlineWifiPassword.isEmpty() ? "<empty>" : "<set>\n");
+    outputSerial(config.onlineWifiPassword.isEmpty() ? "<empty>\n" : "<set>\n");
 
     outputSerial("\n--- InfluxDB ---\n");
 
@@ -179,7 +179,7 @@ void printConfig()
     outputSerial("\n");
 
     outputSerial("Token: ");
-    outputSerial(config.influxToken.isEmpty() ? "<empty>" : "<set>\n");
+    outputSerial(config.influxToken.isEmpty() ? "<empty>\n" : "<set>\n");
 
     outputSerial("==================\n");
     outputSerial("\n");

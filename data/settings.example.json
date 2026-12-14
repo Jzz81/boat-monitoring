@@ -1,0 +1,20 @@
+{
+  "device_name": "boat-monitor",
+
+  "offline_wifi_ssid": "",
+  "offline_wifi_password": "",
+
+  "online_wifi_ssid": "",
+  "online_wifi_password": "",
+
+  "influx_server": "https://influx.example.com",
+  "influx_org": "",
+  "influx_bucket": "measurements",
+  "influx_token": "",
+
+  "cloudflare_client_id": "",
+  "cloudflare_client_secret": "",
+
+  "offline_measurement_interval_seconds": 600,
+  "online_measurement_interval_seconds": 600
+}

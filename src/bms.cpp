@@ -143,6 +143,40 @@ void BMS_comms_init() {
   outputInfo("BMS", "BMSInterface gestart");
 }
 
+namespace {
+
+/*
+De BMS wordt in ONLINE mode elke DASHBOARD_INTERVAL_MS uitgelezen. Een
+losgetrokken of zwijgende BMS zou dan elke twee seconden een regel naar flash
+schrijven. Daarom wordt er alleen gelogd als de toestand verandert -- en bij
+de eerste uitlezing na het opstarten, want die begint op UNKNOWN.
+
+Verandert alleen de oorzaak (bijvoorbeeld van checksumfout naar helemaal geen
+antwoord), dan is dat ook een verandering en wordt het wel gemeld.
+*/
+enum class BmsState : uint8_t { UNKNOWN, OK, NO_FRAME, BAD_PARSE };
+
+BmsState bmsState = BmsState::UNKNOWN;
+char     bmsReported[72] = "";
+
+// Reden van de laatste mislukking. De frameroutines vullen dit in plaats van
+// zelf te printen; readBMSData() beslist of het gelogd wordt.
+char bmsError[72] = "";
+
+void reportBmsState(BmsState state, const char* detail)
+{
+    if (state == bmsState && strcmp(detail, bmsReported) == 0) return;
+
+    bmsState = state;
+    strncpy(bmsReported, detail, sizeof(bmsReported) - 1);
+    bmsReported[sizeof(bmsReported) - 1] = '\0';
+
+    if (state == BmsState::OK) outputInfo("BMS", detail);
+    else                       outputWarning("BMS", detail);
+}
+
+}  // namespace
+
 // Leest 1 compleet frame. Geeft true terug als lengte + checksum kloppen.
 // Bij succes bevat 'frame' het hele frame en 'frameLen' de totale lengte.
 bool readBmsFrame() {
@@ -163,7 +197,7 @@ bool readBmsFrame() {
     prev = b;
   }
   if (!gotHeader) {
-    Serial.println("Geen startbytes ontvangen van JK BMS.");
+    snprintf(bmsError, sizeof(bmsError), "Geen startbytes ontvangen van de JK BMS");
     return false;
   }
   frame[0] = 0x4E;
@@ -171,14 +205,15 @@ bool readBmsFrame() {
 
   // 2. Lengteveld (2 bytes, big-endian)
   if (JkBmsSerial.readBytes(&frame[2], 2) != 2) {
-    Serial.println("Timeout bij lezen lengteveld.");
+    snprintf(bmsError, sizeof(bmsError), "Timeout bij lezen van het lengteveld");
     return false;
   }
   uint16_t lengthField = (frame[2] << 8) | frame[3];
   size_t total = (size_t)lengthField + 2;      // + de 2 startbytes
 
   if (total < 21 || total > BMS_MAX_FRAME) {
-    Serial.printf("Ongeldige framelengte: veld=%u totaal=%u\n", lengthField, (unsigned)total);
+    snprintf(bmsError, sizeof(bmsError),
+             "Ongeldige framelengte: veld=%u totaal=%u", lengthField, (unsigned)total);
     return false;
   }
 
@@ -186,17 +221,19 @@ bool readBmsFrame() {
   size_t remaining = total - 4;
   size_t got = JkBmsSerial.readBytes(&frame[4], remaining);
   if (got != remaining) {
-    Serial.printf("Frame onvolledig: %u van %u bytes\n", (unsigned)(got + 4), (unsigned)total);
+    snprintf(bmsError, sizeof(bmsError),
+             "Frame onvolledig: %u van %u bytes", (unsigned)(got + 4), (unsigned)total);
     return false;
   }
 
   // 4. Controle end-identifier en checksum
   if (frame[total - 5] != 0x68) {
-    Serial.printf("End-identifier onverwacht: 0x%02X (verwacht 0x68)\n", frame[total - 5]);
+    snprintf(bmsError, sizeof(bmsError),
+             "End-identifier 0x%02X, verwacht 0x68", frame[total - 5]);
     return false;
   }
   if (!validateChecksum(frame, total)) {
-    Serial.println("Checksum FOUT");
+    snprintf(bmsError, sizeof(bmsError), "Checksum van het BMS-frame klopt niet");
     return false;
   }
 
@@ -274,7 +311,8 @@ bool parseBmsFrame(const uint8_t *f, size_t len, JkBmsData &d) {
     } else {
       n = jkFieldSize(id);
       if (n == 0) {
-        Serial.printf("Onbekend data-ID 0x%02X op idx %u\n", id, (unsigned)(pos - 1));
+        snprintf(bmsError, sizeof(bmsError),
+                 "Onbekend data-ID 0x%02X op index %u", id, (unsigned)(pos - 1));
         return false;               // lengte onbekend, dus niet verder kunnen parsen
       }
     }
@@ -342,11 +380,19 @@ bool parseBmsFrame(const uint8_t *f, size_t len, JkBmsData &d) {
 
 // ---- Gebruik ---------------------------------------------------------------
 void debugBMSRead() {
-  if (!readBmsFrame()) return;
+  bmsError[0] = '\0';
+
+  if (!readBmsFrame())
+  {
+    Serial.printf("Frame lezen mislukt: %s\n",
+                  bmsError[0] ? bmsError : "onbekende oorzaak");
+    return;
+  }
 
   JkBmsData d = {};
   if (!parseBmsFrame(frame, frameLen, d)) {
-    Serial.println("Parsen mislukt");
+    Serial.printf("Parsen mislukt: %s\n",
+                  bmsError[0] ? bmsError : "onbekende oorzaak");
     return;
   }
 
@@ -358,21 +404,27 @@ void debugBMSRead() {
 }
 
 bool readBMSData(DataPoint& data) {
+  bmsError[0] = '\0';
+
   if (!readBmsFrame())
   {
-    outputWarning("BMS","Could not read BMS data.");
+    reportBmsState(BmsState::NO_FRAME,
+                   bmsError[0] ? bmsError : "Geen antwoord van de BMS");
     return false;
-  } 
+  }
 
   JkBmsData d = {};
   if (!parseBmsFrame(frame, frameLen, d)) {
-    outputWarning("BMS","Could not parse BMS data frame.");
+    reportBmsState(BmsState::BAD_PARSE,
+                   bmsError[0] ? bmsError : "BMS-frame niet te parsen");
     return false;
   }
   data.battery_soc = d.soc_pct;
   data.battery_voltage = d.totalVoltage_V;
   data.bms_status_bits = d.statusBits;
   data.bms_warning_bits = d.warningBits;
+
+  reportBmsState(BmsState::OK, "BMS uitlezen OK");
   return true;
 }
 
